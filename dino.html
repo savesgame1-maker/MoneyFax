@@ -1,0 +1,246 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<title>MoneyMate - FD & Finance Tracker</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<link rel="manifest" href="manifest.json">
+<meta name="theme-color" content="#1E88E5">
+<style>
+  body { font-family:sans-serif; margin:0; padding:0; background:#f0f2f5; }
+  header { background:#1E88E5; color:white; padding:16px; text-align:center; font-size:24px; }
+  main { display:flex; flex-direction:column; padding:12px; gap:12px; }
+  section { background:white; border-radius:8px; box-shadow:0 2px 6px rgba(0,0,0,0.15); padding:16px; }
+  h2 { margin-top:0; }
+  input, select, button { margin:4px 0; padding:8px; width:100%; box-sizing:border-box; border-radius:4px; border:1px solid #ccc; font-size:16px; }
+  table { width:100%; border-collapse: collapse; margin-top:8px; font-size:14px; }
+  th, td { padding:6px; text-align:left; border-bottom:1px solid #ddd; }
+  canvas { width:100%; max-width:400px; height:200px; }
+  .flex-row { display:flex; gap:8px; }
+  .flex-row input { flex:1; }
+  .highlight { background:#fff3cd; }
+  @media(max-width:600px){ .flex-row { flex-direction:column; } }
+</style>
+</head>
+<body>
+
+<header>MoneyMate</header>
+
+<main>
+  <!-- FD Tracker -->
+  <section>
+    <h2>FD & Bank Tracker</h2>
+    <input id="fdBankName" placeholder="Bank / FD Name">
+    <div class="flex-row">
+      <input id="fdYears" type="number" placeholder="Years" min="0">
+      <input id="fdMonths" type="number" placeholder="Months" min="0" max="11">
+    </div>
+    <input id="fdPrincipal" type="number" placeholder="Principal Amount">
+    <input id="fdInterest" type="number" placeholder="Interest Rate %">
+    <button onclick="addFD()">Add FD</button>
+
+    <table id="fdTable">
+      <thead>
+        <tr><th>Bank</th><th>Principal</th><th>Interest %</th><th>Term</th><th>Maturity</th><th>Action</th></tr>
+      </thead>
+      <tbody></tbody>
+    </table>
+  </section>
+
+  <!-- Expense Tracker -->
+  <section>
+    <h2>Income & Expenses</h2>
+    <input id="expName" placeholder="Name / Category">
+    <input id="expAmount" type="number" placeholder="Amount">
+    <select id="expType"><option value="income">Income</option><option value="expense">Expense</option></select>
+    <button onclick="addExpense()">Add Entry</button>
+
+    <table id="expTable">
+      <thead><tr><th>Name</th><th>Amount</th><th>Type</th><th>Action</th></tr></thead>
+      <tbody></tbody>
+    </table>
+
+    <p>Total Income: <span id="totalIncome">0</span> | Total Expense: <span id="totalExpense">0</span> | Balance: <span id="balance">0</span></p>
+    <canvas id="expChart"></canvas>
+  </section>
+
+  <!-- Tips & Tricks -->
+  <section>
+    <h2>Financial Tips & Tricks</h2>
+    <ul id="tipsList">
+      <li>Always diversify your investments.</li>
+      <li>Keep an emergency fund of 3-6 months.</li>
+      <li>Track your expenses daily.</li>
+      <li>Invest early to benefit from compounding.</li>
+      <li>Avoid unnecessary debt.</li>
+    </ul>
+    <input id="tipInput" placeholder="Enter your tip">
+    <button onclick="addTip()">Add Your Tip</button>
+  </section>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+  // --- LocalStorage Helpers ---
+  let fds = JSON.parse(localStorage.getItem('moneyMateFDs') || '[]');
+  let expenses = JSON.parse(localStorage.getItem('moneyMateExpenses') || '[]');
+  let tips = JSON.parse(localStorage.getItem('moneyMateTips') || '[]');
+
+  // --- FD Functions ---
+  function addFD(){
+    let name = document.getElementById('fdBankName').value;
+    let principal = parseFloat(document.getElementById('fdPrincipal').value);
+    let interest = parseFloat(document.getElementById('fdInterest').value);
+    let years = parseInt(document.getElementById('fdYears').value) || 0;
+    let months = parseInt(document.getElementById('fdMonths').value) || 0;
+    if(!name || isNaN(principal) || isNaN(interest) || (years===0 && months===0)) return alert("Fill all fields properly");
+
+    let termYears = years + months/12;
+    let maturity = principal * Math.pow(1 + interest/100, termYears);
+    let startDate = new Date().toISOString();
+    fds.push({name, principal, interest, years, months, maturity, startDate});
+    localStorage.setItem('moneyMateFDs', JSON.stringify(fds));
+    renderFD();
+    checkFDNotifications();
+  }
+
+  function removeFD(index){
+    fds.splice(index,1);
+    localStorage.setItem('moneyMateFDs', JSON.stringify(fds));
+    renderFD();
+  }
+
+  function renderFD(){
+    const tbody = document.querySelector('#fdTable tbody');
+    tbody.innerHTML='';
+    const today = new Date();
+    fds.sort((a,b)=>{
+      let da = new Date(a.startDate); da.setFullYear(da.getFullYear()+a.years); da.setMonth(da.getMonth()+a.months);
+      let db = new Date(b.startDate); db.setFullYear(db.getFullYear()+b.years); db.setMonth(db.getMonth()+b.months);
+      return da - db;
+    });
+    fds.forEach((fd,i)=>{
+      let maturityDate = new Date(fd.startDate); maturityDate.setFullYear(maturityDate.getFullYear()+fd.years); maturityDate.setMonth(maturityDate.getMonth()+fd.months);
+      let diffDays = Math.floor((maturityDate - today)/(1000*60*60*24));
+      let highlightClass = diffDays<=3 ? 'highlight' : '';
+      let tr = document.createElement('tr');
+      tr.className = highlightClass;
+      tr.innerHTML=`<td>${fd.name}</td><td>${fd.principal}</td><td>${fd.interest}</td><td>${fd.years}y ${fd.months}m</td><td>${fd.maturity.toFixed(2)}</td><td><button onclick="removeFD(${i})">Delete</button></td>`;
+      tbody.appendChild(tr);
+    });
+  }
+
+  renderFD();
+
+  // --- Expense Functions ---
+  function addExpense(){
+    let name=document.getElementById('expName').value;
+    let amount=parseFloat(document.getElementById('expAmount').value);
+    let type=document.getElementById('expType').value;
+    if(!name || isNaN(amount)) return alert("Fill all fields properly");
+    expenses.push({name, amount, type});
+    localStorage.setItem('moneyMateExpenses', JSON.stringify(expenses));
+    renderExpenses();
+  }
+
+  function removeExpense(index){
+    expenses.splice(index,1);
+    localStorage.setItem('moneyMateExpenses', JSON.stringify(expenses));
+    renderExpenses();
+  }
+
+  function renderExpenses(){
+    const tbody=document.querySelector('#expTable tbody');
+    tbody.innerHTML='';
+    let totalIncome=0, totalExpense=0;
+    expenses.forEach((exp,i)=>{
+      let tr=document.createElement('tr');
+      tr.innerHTML=`<td>${exp.name}</td><td>${exp.amount}</td><td>${exp.type}</td><td><button onclick="removeExpense(${i})">Delete</button></td>`;
+      tbody.appendChild(tr);
+      if(exp.type==='income') totalIncome+=exp.amount;
+      else totalExpense+=exp.amount;
+    });
+    document.getElementById('totalIncome').innerText=totalIncome;
+    document.getElementById('totalExpense').innerText=totalExpense;
+    document.getElementById('balance').innerText=(totalIncome-totalExpense).toFixed(2);
+    updateChart();
+  }
+
+  renderExpenses();
+
+  // --- Tips ---
+  function addTip(){
+    let tip=document.getElementById('tipInput').value;
+    if(!tip) return;
+    tips.push(tip);
+    localStorage.setItem('moneyMateTips', JSON.stringify(tips));
+    renderTips();
+  }
+
+  function renderTips(){
+    const ul=document.getElementById('tipsList');
+    ul.innerHTML='';
+    let defaultTips = [
+      "Always diversify your investments.",
+      "Keep an emergency fund of 3-6 months.",
+      "Track your expenses daily.",
+      "Invest early to benefit from compounding.",
+      "Avoid unnecessary debt."
+    ];
+    [...defaultTips,...tips].forEach(tip=>{
+      let li=document.createElement('li');
+      li.innerText=tip;
+      ul.appendChild(li);
+    });
+  }
+
+  renderTips();
+
+  // --- Expense Chart ---
+  let ctx = document.getElementById('expChart').getContext('2d');
+  let chart = new Chart(ctx,{
+    type:'pie',
+    data:{labels:[], datasets:[{data:[], backgroundColor:[]} ] },
+    options:{plugins:{legend:{position:'bottom'}}}
+  });
+
+  function updateChart(){
+    let categories={}, labels=[], data=[], colors=[];
+    expenses.forEach(e=>{ categories[e.name]=(categories[e.name]||0)+e.amount; });
+    for(let k in categories){ labels.push(k); data.push(categories[k]); colors.push('#'+Math.floor(Math.random()*16777215).toString(16)); }
+    chart.data.labels=labels; chart.data.datasets[0].data=data; chart.data.datasets[0].backgroundColor=colors;
+    chart.update();
+  }
+
+  // --- FD Notifications ---
+  function checkFDNotifications(){
+    if(!("Notification" in window)) return;
+    if(Notification.permission !== "granted") Notification.requestPermission();
+
+    const today = new Date();
+    fds.forEach(fd=>{
+      const maturityDate = new Date(fd.startDate);
+      maturityDate.setFullYear(maturityDate.getFullYear()+fd.years);
+      maturityDate.setMonth(maturityDate.getMonth()+fd.months);
+      const diffDays = Math.floor((maturityDate - today)/(1000*60*60*24));
+      if(diffDays<=0){
+        new Notification(`FD Matured: ${fd.name}`, {body:`Your FD has matured. Amount: ₹${fd.maturity.toFixed(2)}`});
+      } else if(diffDays<=3){
+        new Notification(`FD Nearing Maturity: ${fd.name}`, {body:`Matures in ${diffDays} day(s). Amount: ₹${fd.maturity.toFixed(2)}`});
+      }
+    });
+  }
+
+  window.addEventListener('load', checkFDNotifications);
+  setInterval(checkFDNotifications,1000*60*60);
+
+  // --- Service Worker Registration ---
+  if('serviceWorker' in navigator){
+    navigator.serviceWorker.register('sw.js')
+      .then(()=>console.log('Service Worker registered'))
+      .catch(console.error);
+  }
+</script>
+
+</body>
+</html>
